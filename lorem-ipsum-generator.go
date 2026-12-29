@@ -1,13 +1,16 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"strconv"
 	"strings"
+	"unicode"
 )
 
-const OPENING_SENTENCE = "Lorem ipsum dolor sit amet, consectetur adipiscing elit."
+const OPENING_SENTENCE = "lorem ipsum dolor sit amet, consectetur adipiscing elit"
 const VOCABULARY = `
    a ac accumsan ad adipiscing aenean aliqua aliquam aliquet amet ante aptent
     arcu at auctor augue bibendum blandit commodo condimentum congue consectetur
@@ -15,7 +18,7 @@ const VOCABULARY = `
     dolor donec dui duis egestas eget eiusmod eleifend elementum elit enim erat
     eros est et etiam eu euismod ex facilisis fames faucibus felis fermentum
     feugiat fringilla fusce gravida habitant hendrerit iaculis id imperdiet in
-    integer interdum ipsum justo labore lacinia lacus laoreet lectus leo libero
+    insum interdum ipsum justo labore lacinia lacus laoreet lectus leo libero
     ligula lobortis lorem luctus maecenas magna malesuada massa mattis mauris
     maximus metus mi molestie mollis morbi nam nec neque nibh nisi nisl non
     nulla nullam nunc odio orci ornare pellentesque pharetra placerat porta
@@ -42,17 +45,38 @@ func RandomizeWords(words []string) []string {
 	return words
 }
 
-func GenerateWords(count int, randomWords bool) ([]string, error) {
+func GetRandomNumber(start, end int) int {
+	return rand.IntN(end-start) + start
+}
 
-	if err := ValidateCount(count); err != nil {
-		return []string{}, nil
+func FormatSentence(sentence string) string {
+	runes := []rune(sentence)
+	runes[0] = unicode.ToUpper(runes[0])
+
+	//Removes the comma from the 'amet' word if startWithLoremIpsum is true
+	cleanedWords := strings.Replace(string(runes), ",", "", 1)
+	words := strings.Fields(cleanedWords)
+
+	// Add a random comma to make the sentence more realistic
+	wordCount := len(words)
+
+	if wordCount > 7 {
+		randIndex := GetRandomNumber(3, wordCount-3)
+		words[randIndex] = words[randIndex] + ","
 	}
 
-	vocabularyWords := strings.Fields(VOCABULARY)
-	words := append(strings.Fields(OPENING_SENTENCE), RandomizeWords(vocabularyWords)...)
+	return strings.Join(words, " ") + "."
+}
 
-	if randomWords {
-		words = RandomizeWords(words)
+func GenerateWords(count int, startWithLoremIpsum bool) (string, error) {
+	if err := ValidateCount(count); err != nil {
+		return "", err
+	}
+
+	words := RandomizeWords(strings.Fields(VOCABULARY))
+
+	if startWithLoremIpsum {
+		words = append(strings.Fields(OPENING_SENTENCE), words...)
 	}
 
 	var pickedWords []string
@@ -74,15 +98,98 @@ func GenerateWords(count int, randomWords bool) ([]string, error) {
 		count -= checkpoint
 	}
 
-	return pickedWords, nil
+	return strings.Join(pickedWords, " "), nil
+}
+
+func GenerateSentence(wordCount int, startWithLoremIpsum bool) (string, error) {
+	words, err := GenerateWords(wordCount, startWithLoremIpsum)
+
+	if err != nil {
+		return "", err
+	}
+
+	sentence := FormatSentence(words)
+	return sentence, nil
+}
+
+func GenerateSentences(sentencesCount int, startWithLoremIpsum bool) (string, error) {
+	if err := ValidateCount(sentencesCount); err != nil {
+		return "", err
+	}
+
+	sentences := make([]string, 0, sentencesCount)
+
+	genFunc := func() error {
+		for i := range sentencesCount {
+			randLength := GetRandomNumber(5, 12)
+			loremOpening := i == 0 && startWithLoremIpsum
+			st, err := GenerateSentence(randLength, loremOpening)
+
+			if err != nil {
+				return err
+			}
+
+			sentences = append(sentences, st)
+		}
+
+		return nil
+	}
+
+	if err := genFunc(); err != nil {
+		return "", err
+	}
+
+	return strings.Join(sentences, " "), nil
+}
+
+func GenerateParagraphs(paragraphsCount int, startWithLoremIpsum bool) (string, error) {
+	var sentences []string
+
+	for i := range paragraphsCount {
+		paragraphSentences := GetRandomNumber(2, 6)
+		st, err := GenerateSentences(paragraphSentences, startWithLoremIpsum && i == 0)
+
+		if err != nil {
+			return "", err
+		}
+
+		sentences = append(sentences, st)
+	}
+
+	return strings.Join(sentences, "\n\n"), nil
+}
+
+func CallGenerator(args []string, addLoremOpening bool, genFunc func(int, bool) (string, error)) {
+	count, err := strconv.Atoi(flag.Args()[0])
+
+	if err != nil {
+		fmt.Println("Error: Invalid count value. The value should be a numeric and greater than zero.")
+		return
+	}
+
+	result, err := genFunc(count, addLoremOpening)
+
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+
+	fmt.Println(result)
 }
 
 func main() {
-	// Quick Tests
-	w, _ := GenerateWords(178, false)
-	fmt.Println(w, len(w))
+	generateWords := flag.Bool("words", false, "Generate words. Usage: -words N, where N is the word quantity.")
+	generateSentences := flag.Bool("sentences", false, "Generate sentences. Usage: -sentences N, where N is the sentence quantity.")
+	generateParagraphs := flag.Bool("paragraphs", false, "Generate paragraphs. Usage: -paragraphs N, where N is the paragraph quantity.")
+	addLoremOpening := flag.Bool("lorem-opening", true, "Include classical 'Lorem Ipsum...' opening. Include this option with any of the generators. Usage: -lorem-opening=false.")
 
-	w, _ = GenerateWords(20, true)
-	fmt.Println(w, len(w))
+	flag.Parse()
 
+	if *generateWords {
+		CallGenerator(flag.Args(), *addLoremOpening, GenerateWords)
+	} else if *generateSentences {
+		CallGenerator(flag.Args(), *addLoremOpening, GenerateSentences)
+	} else if *generateParagraphs {
+		CallGenerator(flag.Args(), *addLoremOpening, GenerateParagraphs)
+	}
 }
